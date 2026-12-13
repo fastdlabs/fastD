@@ -115,7 +115,7 @@ final class SessionServiceProvider implements ServiceProviderInterface
 
     private function createSessionLock(string $runtime, string $handlerClass, array $config): ?object
     {
-        if ('swoole' !== $runtime) {
+        if ($handlerClass === SwooleTableSessionHandler::class && 'swoole' !== $runtime) {
             return null;
         }
 

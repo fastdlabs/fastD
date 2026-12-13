@@ -34,14 +34,21 @@ final class SessionLockSelectionTest extends TestCase
         $this->assertInstanceOf(FileSessionLock::class, $lock);
     }
 
-    private function createLock(string $handler): object
+    public function testFpmNativeFileUsesFileLock(): void
+    {
+        $lock = $this->createLock(NativeFileSessionHandler::class, 'fpm');
+
+        $this->assertInstanceOf(FileSessionLock::class, $lock);
+    }
+
+    private function createLock(string $handler, string $runtime = 'swoole'): object
     {
         $method = new ReflectionMethod(SessionServiceProvider::class, 'createSessionLock');
         $method->setAccessible(true);
 
         return $method->invoke(
             new SessionServiceProvider(),
-            'swoole',
+            $runtime,
             $handler,
             ['lock' => ['path' => sys_get_temp_dir()]],
         );
