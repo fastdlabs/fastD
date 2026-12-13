@@ -10,8 +10,10 @@ use FastD\Config\FileParser;
 use FastD\Container\Container;
 use FastD\Event\EventDispatcher;
 use FastD\Event\ListenerProvider;
+use FastD\Http\ClientResolver;
 use FastD\Routing\Collection\RouteCollection;
 use FastD\Routing\RouteMatcher;
+use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\ResponseInterface;
 use Monolog\Handler\RotatingFileHandler;
 use Monolog\Logger;
@@ -86,10 +88,13 @@ final class Application extends Container
         }
         $logFile = $logDir . '/' . $this->bootstrap['runtime'] . '.log';
         $logger = new Logger($this->bootstrap['runtime'], [new RotatingFileHandler($logFile, 100, $this->bootstrap['log']['level'])], [], new DateTimeZone($this->getTimezone()));
+        $httpClient = new ClientResolver();
 
         return [
             'config' => new FileParser(file_exists($this->bootstrap['root'] . '/.env.yml') ? $this->bootstrap['root'] . '/.env.yml' : []),
             'logger' => $logger,
+            'http.client' => $httpClient,
+            ClientInterface::class => $httpClient,
             'matcher' => new RouteMatcher(new RouteCollection(), fn (string $class) => $this->make($class)),
         ];
     }
