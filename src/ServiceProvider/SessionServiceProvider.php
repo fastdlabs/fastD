@@ -12,6 +12,7 @@ use FastD\Container\Container;
 use FastD\Container\ServiceProviderInterface;
 use FastD\Http\Session\Handler\NativeFileSessionHandler;
 use FastD\Http\Session\Handler\RedisSessionHandler;
+use FastD\Http\Session\SessionHandlerInterface;
 use FastD\Http\Session\Handler\SwooleTableSessionHandler;
 use FastD\Http\Session\SessionMiddleware;
 
@@ -74,7 +75,7 @@ final class SessionServiceProvider implements ServiceProviderInterface
                 (string) ($config['file']['path'] ?? ''),
                 $ttl,
             ),
-            RedisSessionHandler::class => $this->createRedisHandler($config, $ttl, $maxDataSize),
+            RedisSessionHandler::class => $this->createRedisHandler($config, $ttl, $maxDataSize, $runtime),
             default => throw new InvalidArgumentException(sprintf('Unsupported session handler "%s".', $handlerClass)),
         };
 
@@ -119,9 +120,15 @@ final class SessionServiceProvider implements ServiceProviderInterface
         }
 
         if ($handlerClass === SwooleTableSessionHandler::class) {
-            $class = 'FastD\\Http\\Session\\CoroutineSessionLock';
+            $class = 'FastD\\Http\\Session\\FileSessionLock';
 
-            return class_exists($class) ? new $class() : null;
+            if (!class_exists($class)) {
+                return null;
+            }
+
+            $path = (string) ($config['lock']['path'] ?? $config['file']['path'] ?? sys_get_temp_dir());
+
+            return new $class($path, 'fastd_session_', (float) ($config['lock']['poll_interval'] ?? 0.01));
         }
 
         if ($handlerClass === NativeFileSessionHandler::class) {
@@ -162,8 +169,22 @@ final class SessionServiceProvider implements ServiceProviderInterface
         return null;
     }
 
-    private function createRedisHandler(array $config, int $ttl, int $maxDataSize): RedisSessionHandler
+    private function createRedisHandler(array $config, int $ttl, int $maxDataSize, string $runtime): SessionHandlerInterface
     {
+        if ('swoole' === $runtime) {
+            $class = 'FastD\\Http\\Session\\Handler\\RedisSessionHandlerPool';
+
+            if (class_exists($class)) {
+                return new $class(
+                    fn (): \Redis => $this->createRedisConnection($config),
+                    $ttl,
+                    (string) ($config['redis']['prefix'] ?? 'fastd:session:'),
+                    $maxDataSize,
+                    (int) ($config['redis']['max_connections'] ?? 20),
+                );
+            }
+        }
+
         if (!class_exists(RedisSessionHandler::class)) {
             throw new InvalidArgumentException('Redis session handler requires fastd/http >= 8.2.');
         }
