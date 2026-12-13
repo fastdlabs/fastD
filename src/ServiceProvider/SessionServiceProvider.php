@@ -159,7 +159,7 @@ final class SessionServiceProvider implements ServiceProviderInterface
             }
 
             return new $class(
-                $this->createRedisConnection($config),
+                fn (): \Redis => $this->createRedisConnection($config),
                 'fastd:session:lock:',
                 (int) ($config['lock']['ttl_ms'] ?? 10000),
                 (float) ($config['lock']['poll_interval'] ?? 0.01),
