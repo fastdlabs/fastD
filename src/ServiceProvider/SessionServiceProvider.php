@@ -12,6 +12,7 @@ use FastD\Container\Container;
 use FastD\Container\ServiceProviderInterface;
 use FastD\Http\Session\Handler\NativeFileSessionHandler;
 use FastD\Http\Session\Handler\RedisSessionHandler;
+use FastD\Http\Session\CoroutineSessionLock;
 use FastD\Http\Session\Handler\SwooleTableSessionHandler;
 use FastD\Http\Session\SessionMiddleware;
 
@@ -50,8 +51,9 @@ final class SessionServiceProvider implements ServiceProviderInterface
         }
 
         $handlerClass = ltrim($handlerClass, '\\');
+        $runtime = $container->getRuntime();
         $handlerClass = match ($handlerClass) {
-            'auto' => 'swoole' === $container->getRuntime()
+            'auto' => 'swoole' === $runtime
                 ? SwooleTableSessionHandler::class
                 : NativeFileSessionHandler::class,
             'swoole_table' => SwooleTableSessionHandler::class,
@@ -80,6 +82,11 @@ final class SessionServiceProvider implements ServiceProviderInterface
         $container->add('session.handler', $handler);
 
         $cookie = $config['cookie'] ?? [];
+        $lock = null;
+
+        if ('swoole' === $runtime && class_exists(CoroutineSessionLock::class)) {
+            $lock = new CoroutineSessionLock();
+        }
 
         $middleware = new SessionMiddleware(
             $handler,
@@ -98,6 +105,13 @@ final class SessionServiceProvider implements ServiceProviderInterface
             },
             (int) ($config['gc_probability'] ?? 0),
         );
+
+        if ($lock !== null) {
+            $reflection = new \ReflectionObject($middleware);
+            if ($reflection->hasMethod('withLock')) {
+                $middleware = $reflection->getMethod('withLock')->invoke($middleware, $lock);
+            }
+        }
 
         $container->add('session.middleware', $middleware);
         $container->get('matcher')->push($middleware);
