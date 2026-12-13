@@ -6,7 +6,9 @@ namespace tests;
 
 use FastD\Http\Session\FileSessionLock;
 use FastD\Http\Session\Handler\NativeFileSessionHandler;
+use FastD\Http\Session\Handler\RedisSessionHandler;
 use FastD\Http\Session\Handler\SwooleTableSessionHandler;
+use FastD\Http\Session\RedisSessionLock;
 use FastD\ServiceProvider\SessionServiceProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -41,7 +43,16 @@ final class SessionLockSelectionTest extends TestCase
         $this->assertInstanceOf(FileSessionLock::class, $lock);
     }
 
-    private function createLock(string $handler, string $runtime = 'swoole'): object
+    public function testRedisLockIsConstructedWithoutOpeningAConnection(): void
+    {
+        $lock = $this->createLock(RedisSessionHandler::class, 'swoole', [
+            'redis' => ['host' => '127.0.0.1', 'port' => 6379],
+        ]);
+
+        $this->assertInstanceOf(RedisSessionLock::class, $lock);
+    }
+
+    private function createLock(string $handler, string $runtime = 'swoole', array $config = []): object
     {
         $method = new ReflectionMethod(SessionServiceProvider::class, 'createSessionLock');
         $method->setAccessible(true);
@@ -50,7 +61,7 @@ final class SessionLockSelectionTest extends TestCase
             new SessionServiceProvider(),
             $runtime,
             $handler,
-            ['lock' => ['path' => sys_get_temp_dir()]],
+            array_replace(['lock' => ['path' => sys_get_temp_dir()]], $config),
         );
     }
 }
