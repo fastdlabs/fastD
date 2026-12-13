@@ -51,7 +51,7 @@ class SwooleAsyncHandler implements HandlerInterface
 
         $this->queue->enqueue($record);
 
-        return false;
+        return true;
     }
 
     public function handleBatch(array $records): void
