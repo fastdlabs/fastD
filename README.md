@@ -70,6 +70,42 @@ curl http://127.0.0.1:9527/
 # Hello FastD and goodbye FastD [swoole]
 ```
 
+### Swoole 多协议配置
+
+`config/swoole.php` 的每个 server 可指定 `protocol`，默认 `http`：
+
+```php
+return [
+    'servers' => [
+        'http' => [
+            'host' => '127.0.0.1',
+            'port' => 9527,
+            'listener' => \FastD\Listener\Server\SwHttpListener::class,
+        ],
+        'ws' => [
+            'host' => '127.0.0.1',
+            'port' => 9530,
+            'protocol' => 'ws',
+            'listener' => \App\Listener\WebSocketListener::class,
+        ],
+    ],
+    'options' => [
+        'pid_file' => '/path/to/runtime/ws.pid',
+        'log_file' => '/path/to/runtime/ws.log',
+    ],
+];
+```
+
+WebSocket 默认使用 Swoole 内置握手；监听器实现 `SwooleEventListener` 并订阅 `MessageEvent` / `ReceiveEvent`，即可处理 `open`、`message`、`close`。
+
+蓝绿发布可通过环境变量覆盖 PID/日志路径（优先级：环境变量 > options > 默认）：
+
+```bash
+YUSHI_PID_FILE=/run/fastd-blue.pid YUSHI_LOG_FILE=/var/log/fastd-blue.log php bin/server start
+```
+
+也支持 `FASTD_PID_FILE` / `FASTD_LOG_FILE`。
+
 ## 📚 架构设计
 
 ### 核心组件
