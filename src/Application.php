@@ -7,6 +7,10 @@ namespace FastD;
 use DateTimeZone;
 use ErrorException;
 use FastD\Config\FileParser;
+use FastD\Context\Context;
+use FastD\Context\RequestContextMiddleware;
+use FastD\Log\RequestContextProcessor;
+use FastD\Log\SwooleAsyncHandler;
 use FastD\Container\Container;
 use FastD\Event\EventDispatcher;
 use FastD\Event\ListenerProvider;
@@ -73,6 +77,7 @@ final class Application extends Container
             $this->registerEventListener(include $this->bootstrap['listener']);
             $this->registerServices(include $this->bootstrap['service']);
             $this->registerRoutes(include $this->bootstrap['route']);
+            $this->get('matcher')->push(new RequestContextMiddleware($this->get('context')));
             $this->booted = true;
         }
     }
@@ -87,11 +92,20 @@ final class Application extends Container
             }
         }
         $logFile = $logDir . '/' . $this->bootstrap['runtime'] . '.log';
-        $logger = new Logger($this->bootstrap['runtime'], [new RotatingFileHandler($logFile, 100, $this->bootstrap['log']['level'])], [], new DateTimeZone($this->getTimezone()));
+        $context = new Context();
+        $handler = new RotatingFileHandler($logFile, 100, $this->bootstrap['log']['level']);
+
+        if ($this->bootstrap['runtime'] === 'swoole') {
+            $handler = new SwooleAsyncHandler($handler);
+        }
+
+        $logger = new Logger($this->bootstrap['runtime'], [$handler], [], new DateTimeZone($this->getTimezone()));
+        $logger->pushProcessor(new RequestContextProcessor($context));
         $httpClient = new ClientResolver();
 
         return [
             'config' => new FileParser(file_exists($this->bootstrap['root'] . '/.env.yml') ? $this->bootstrap['root'] . '/.env.yml' : []),
+            'context' => $context,
             'logger' => $logger,
             'http.client' => $httpClient,
             ClientInterface::class => $httpClient,

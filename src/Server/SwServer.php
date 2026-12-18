@@ -27,10 +27,21 @@ class SwServer extends Runtime
         $listeners = $swooleConfig['listeners'] ?? [];
         $options = $swooleConfig['options'] ?? [];
 
-        // 配置默认路径
-        $options['pid_file'] = $this->application->getRootPath() . '/runtime/pid/' . $this->application->getName() . '.pid';
-        $options['log_file'] = $this->application->getRootPath() . '/runtime/logs/' . date('Ym') . '/error.log';
-        $options['log_rotation'] = SWOOLE_LOG_ROTATION_DAILY;
+        // Explicit options win over defaults. Environment variables are useful
+        // for blue/green instances that need separate PID and log files.
+        $options['pid_file'] = $this->optionPath(
+            $options,
+            'pid_file',
+            $this->application->getRootPath() . '/runtime/pid/' . $this->application->getName() . '.pid',
+            ['FASTD_PID_FILE', 'YUSHI_PID_FILE'],
+        );
+        $options['log_file'] = $this->optionPath(
+            $options,
+            'log_file',
+            $this->application->getRootPath() . '/runtime/logs/' . date('Ym') . '/error.log',
+            ['FASTD_LOG_FILE', 'YUSHI_LOG_FILE'],
+        );
+        $options['log_rotation'] ??= SWOOLE_LOG_ROTATION_DAILY;
 
         $listenerProvider = $this->application->get('event')->listenerProvider;
         $this->server = new Server($options, new SwooleEventDispatcher($listenerProvider));
@@ -43,10 +54,31 @@ class SwServer extends Runtime
             $listenerClass = $server['listener']
                 ?? throw new \RuntimeException(sprintf('Swoole server "%s" requires a listener.', $name));
 
-            $this->server->listen($server['host'], $server['port'], new $listenerClass());
+            $protocol = (string) ($server['protocol'] ?? 'http');
+            $this->server->listen($server['host'], $server['port'], new $listenerClass(), $protocol);
         }
         // 替换原有事件调度
         $this->application->add('event', $this->server->eventDispatcher);
+    }
+
+    /**
+     * @param string[] $environmentNames
+     */
+    private function optionPath(array $options, string $key, string $default, array $environmentNames): string
+    {
+        foreach ($environmentNames as $environmentName) {
+            $value = getenv($environmentName);
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        $value = $options[$key] ?? null;
+        if (is_string($value) && trim($value) !== '') {
+            return trim($value);
+        }
+
+        return $default;
     }
 
     public function input(): mixed

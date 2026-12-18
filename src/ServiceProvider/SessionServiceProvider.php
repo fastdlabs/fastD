@@ -12,6 +12,7 @@ use FastD\Container\Container;
 use FastD\Container\ServiceProviderInterface;
 use FastD\Http\Session\Handler\NativeFileSessionHandler;
 use FastD\Http\Session\Handler\RedisSessionHandler;
+use FastD\Http\Session\SessionHandlerInterface;
 use FastD\Http\Session\Handler\SwooleTableSessionHandler;
 use FastD\Http\Session\SessionMiddleware;
 
@@ -50,8 +51,9 @@ final class SessionServiceProvider implements ServiceProviderInterface
         }
 
         $handlerClass = ltrim($handlerClass, '\\');
+        $runtime = $container->getRuntime();
         $handlerClass = match ($handlerClass) {
-            'auto' => 'swoole' === $container->getRuntime()
+            'auto' => 'swoole' === $runtime
                 ? SwooleTableSessionHandler::class
                 : NativeFileSessionHandler::class,
             'swoole_table' => SwooleTableSessionHandler::class,
@@ -73,13 +75,14 @@ final class SessionServiceProvider implements ServiceProviderInterface
                 (string) ($config['file']['path'] ?? ''),
                 $ttl,
             ),
-            RedisSessionHandler::class => $this->createRedisHandler($config, $ttl, $maxDataSize),
+            RedisSessionHandler::class => $this->createRedisHandler($config, $ttl, $maxDataSize, $runtime),
             default => throw new InvalidArgumentException(sprintf('Unsupported session handler "%s".', $handlerClass)),
         };
 
         $container->add('session.handler', $handler);
 
         $cookie = $config['cookie'] ?? [];
+        $lock = $this->createSessionLock($runtime, $handlerClass, $config);
 
         $middleware = new SessionMiddleware(
             $handler,
@@ -99,16 +102,103 @@ final class SessionServiceProvider implements ServiceProviderInterface
             (int) ($config['gc_probability'] ?? 0),
         );
 
+        if ($lock !== null) {
+            $reflection = new \ReflectionObject($middleware);
+            if ($reflection->hasMethod('withLock')) {
+                $middleware = $reflection->getMethod('withLock')->invoke($middleware, $lock);
+            }
+        }
+
         $container->add('session.middleware', $middleware);
         $container->get('matcher')->push($middleware);
     }
 
-    private function createRedisHandler(array $config, int $ttl, int $maxDataSize): RedisSessionHandler
+    private function createSessionLock(string $runtime, string $handlerClass, array $config): ?object
     {
+        if ($handlerClass === SwooleTableSessionHandler::class && 'swoole' !== $runtime) {
+            return null;
+        }
+
+        if ($handlerClass === SwooleTableSessionHandler::class) {
+            $class = 'FastD\\Http\\Session\\FileSessionLock';
+
+            if (!class_exists($class)) {
+                return null;
+            }
+
+            $path = (string) ($config['lock']['path'] ?? $config['file']['path'] ?? sys_get_temp_dir());
+
+            return new $class($path, 'fastd_session_', (float) ($config['lock']['poll_interval'] ?? 0.01));
+        }
+
+        if ($handlerClass === NativeFileSessionHandler::class) {
+            $class = 'FastD\\Http\\Session\\FileSessionLock';
+
+            if (!class_exists($class)) {
+                return null;
+            }
+
+            $path = (string) ($config['file']['path'] ?? '');
+
+            if ($path === '') {
+                $path = (string) session_save_path();
+            }
+
+            if ($path === '') {
+                $path = sys_get_temp_dir();
+            }
+
+            return new $class($path, 'fastd_session_', (float) ($config['lock']['poll_interval'] ?? 0.01));
+        }
+
+        if ($handlerClass === RedisSessionHandler::class) {
+            $class = 'FastD\\Http\\Session\\RedisSessionLock';
+
+            if (!class_exists($class)) {
+                return null;
+            }
+
+            return new $class(
+                fn (): \Redis => $this->createRedisConnection($config),
+                'fastd:session:lock:',
+                (int) ($config['lock']['ttl_ms'] ?? 10000),
+                (float) ($config['lock']['poll_interval'] ?? 0.01),
+            );
+        }
+
+        return null;
+    }
+
+    private function createRedisHandler(array $config, int $ttl, int $maxDataSize, string $runtime): SessionHandlerInterface
+    {
+        if ('swoole' === $runtime) {
+            $class = 'FastD\\Http\\Session\\Handler\\RedisSessionHandlerPool';
+
+            if (class_exists($class)) {
+                return new $class(
+                    fn (): \Redis => $this->createRedisConnection($config),
+                    $ttl,
+                    (string) ($config['redis']['prefix'] ?? 'fastd:session:'),
+                    $maxDataSize,
+                    (int) ($config['redis']['max_connections'] ?? 20),
+                );
+            }
+        }
+
         if (!class_exists(RedisSessionHandler::class)) {
             throw new InvalidArgumentException('Redis session handler requires fastd/http >= 8.2.');
         }
 
+        return new RedisSessionHandler(
+            $this->createRedisConnection($config),
+            $ttl,
+            (string) ($config['redis']['prefix'] ?? 'fastd:session:'),
+            $maxDataSize,
+        );
+    }
+
+    private function createRedisConnection(array $config): \Redis
+    {
         $redisConfig = (array) ($config['redis'] ?? []);
         $redis = new \Redis();
 
@@ -138,11 +228,6 @@ final class SessionServiceProvider implements ServiceProviderInterface
             );
         }
 
-        return new RedisSessionHandler(
-            $redis,
-            $ttl,
-            (string) ($redisConfig['prefix'] ?? 'fastd:session:'),
-            $maxDataSize,
-        );
+        return $redis;
     }
 }
