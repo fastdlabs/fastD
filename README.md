@@ -176,19 +176,6 @@ php vendor/bin/phpunit --coverage-html coverage
 
 欢迎提交 Issue 和 Pull Request！
 
-## 🙏 鸣谢
-
-![](https://s103.ggwan.com/mainlinghitv2/images/public/logo.png)
-
-非常欢迎感兴趣，愿意参与其中，共同打造更好 PHP 生态、Swoole 生态的开发者。
-
-如果你乐于此，却又不知如何开始，可以试试下面这些事情：
-
-- 在你的系统中使用，将遇到的问题 [反馈](https://github.com/fastdlabs/fastD/issues)
-- 有更好的建议？欢迎联系 [bboyjanhuang@gmail.com](mailto:bboyjanhuang@gmail.com) 或 [新浪微博:编码侠](http://weibo.com/ecbboyjan)
-- 帮助改进文档或翻译
-- 分享你的使用经验和最佳实践
-
 ## 📮 联系
 
 如果你在使用中遇到问题，请联系：
